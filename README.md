@@ -475,4 +475,299 @@ if __name__ == "__main__":
     print("="*60)
     
     # Uncomment when running inside active notebook to display charts
+
+    
+    
+    
+    
+    
+    
+    
+    
+  Jupyter Notebook (.ipynb)  
+    
+    
+    
+import re
+import string
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# ML Frameworks
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, confusion_matrix
+
+# Natural Language Processing Tools
+import nltk
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+
+# Install stopword lists & morphological dictionaries
+nltk.download('stopwords', quiet=True)
+nltk.download('wordnet', quiet=True)
+nltk.download('omw-1.4', quiet=True)
+
+# Set seed for reproducibility
+np.random.seed(42)
+print("Libraries loaded & NLTK datasets synced successfully.")    
+    
     # plot_evaluation_charts(y_test, y_pred, df)
+
+
+
+
+    def generate_synthetic_dataset(num_rows=150, seed=42):
+    """
+    Generates a deterministic dataset of support tickets with core labels.
+    """
+    np.random.seed(seed)
+    categories = ['Technical Issue', 'Billing/Invoicing', 'Account Access', 'Feature Request']
+    
+    # Structural vocab domains
+    vocab_subjects = {
+        'Technical Issue': ['database server', 'API endpoint cluster', 'payment module', 'auth service'],
+        'Billing/Invoicing': ['monthly subscription invoice', 'credit card charge', 'renewal transaction', 'receipt ledger'],
+        'Account Access': ['user profile console', 'two-factor authentication device', 'password recovery link'],
+        'Feature Request': ['CSV bulk export utility', 'dark mode theme', 'automated PDF scheduler']
+    }
+    
+    vocab_actions = {
+        'Technical Issue': ['keeps throwing error 500', 'is down and refusing socket handshakes', 'has a severe memory leak'],
+        'Billing/Invoicing': ['was charged twice', 'shows incorrect VAT items', 'was declined by the bank'],
+        'Account Access': ['is locked due to suspicious activity', 'fails to send email reset link', 'says account is suspended'],
+        'Feature Request': ['would be an incredibly helpful utility', 'should support PDF export', 'needs drag-and-drop workspace uploader']
+    }
+    
+    records = []
+    for i in range(1, num_rows + 1):
+        ticket_id = f"TCK-{1000 + i}"
+        category = np.random.choice(categories)
+        
+        subj = np.random.choice(vocab_subjects[category])
+        act = np.random.choice(vocab_actions[category])
+        text = f"Our {subj} {act}."
+        
+        # Add high-urgency overrides for ~30% of records
+        has_critical = np.random.rand() < 0.30
+        urg_keyword = "none"
+        if has_critical:
+            urg_word = np.random.choice(["broken", "immediate response needed", "urgent outage", "charging me twice"])
+            text += f" This is an {urg_word}."
+            urg_keyword = urg_word
+            
+        records.append({
+            'ticket_id': ticket_id,
+            'customer_text': text,
+            'category': category,
+            'urgency_keywords': urg_keyword
+        })
+        
+    return pd.DataFrame(records)
+
+# Generate and inspect synthetic dataset
+df_tickets = generate_synthetic_dataset(150)
+print(f"DataFrame created successfully! Dataset shape: {df_tickets.shape}")
+df_tickets.head(5)
+
+
+
+# Initialize stopwords and WordNet Lemmatizer
+en_stopwords = set(stopwords.words('english'))
+wordnet_lemmatizer = WordNetLemmatizer()
+
+def preprocess_support_text(text):
+    """
+    Cleans raw ticket text and returns lemmatized string.
+    """
+    if not isinstance(text, str):
+        return ""
+        
+    # Strip HTML and lowercase
+    text = re.sub(r'<[^>]+>', ' ', text).lower()
+    
+    # Strip non-alphabetic special characters
+    text = re.sub(r'[^a-z\s]', ' ', text)
+    
+    # Tokenize on whitespace
+    tokens = text.split()
+    
+    # Keep only non-stopword tokens with length > 1 and apply WordNet Lemmatization
+    cleaned_tokens = []
+    for token in tokens:
+        if token not in en_stopwords and len(token) > 1:
+            # Lemmatize verbs (e.g., crashed -> crash)
+            lemma = wordnet_lemmatizer.lemmatize(token, pos='v')
+            # Lemmatize nouns as fallback (e.g., databases -> database)
+            lemma = wordnet_lemmatizer.lemmatize(lemma, pos='n')
+            cleaned_tokens.append(lemma)
+            
+    return " ".join(cleaned_tokens)
+
+# Run preprocessing on the dataset
+df_tickets['cleaned_text'] = df_tickets['customer_text'].apply(preprocess_support_text)
+
+print("ORIGINAL TICKET:")
+print(df_tickets['customer_text'].iloc[0])
+print("\nCLEANED TOKENS (LEMMA):")
+print(df_tickets['cleaned_text'].iloc[0])
+
+
+
+
+
+# Split dataset
+X_train, X_test, y_train, y_test = train_test_split(
+    df_tickets['cleaned_text'], 
+    df_tickets['category'], 
+    test_size=0.20, 
+    random_state=42, 
+    stratify=df_tickets['category']
+)
+
+# Convert tokens to feature vector arrays using TF-IDF (incorporates Unigrams & Bigrams)
+tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=1000, sublinear_tf=True)
+X_train_vec = tfidf_vectorizer.fit_transform(X_train)
+X_test_vec = tfidf_vectorizer.transform(X_test)
+
+# Train Classifier (using balanced weights to counteract minor category imbalances)
+clf_model = LogisticRegression(C=1.0, class_weight='balanced', random_state=42, max_iter=1000)
+clf_model.fit(X_train_vec, y_train)
+
+# Evaluate model performance
+y_pred = clf_model.predict(X_test_vec)
+print("CLASSIFICATION ACCURACY EVALUATION:")
+print(classification_report(y_test, y_pred))
+
+# Plot confusion matrix and dataset distribution
+sns.set_theme(style="whitegrid")
+fig, axes = plt.subplots(1, 2, figsize=(15, 6))
+
+# Subplot 1: Count of tickets in categories
+sns.countplot(data=df_tickets, x='category', hue='category', ax=axes[0], palette='viridis', legend=False)
+axes[0].set_title("Dataset Category Proportions", fontsize=13, weight='bold')
+axes[0].tick_params(axis='x', rotation=15)
+
+# Subplot 2: Classification Confusion Matrix Heatmap
+labels = sorted(list(set(y_test)))
+cm = confusion_matrix(y_test, y_pred, labels=labels)
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=labels, yticklabels=labels, ax=axes[1], cbar=False)
+axes[1].set_title("Model Confusion Matrix Heatmap", fontsize=13, weight='bold')
+axes[1].set_xlabel("Predicted Label")
+axes[1].set_ylabel("True Label")
+
+plt.tight_layout()
+plt.show()
+
+
+
+
+def determine_ticket_priority(text, predicted_category):
+    """
+    Combines text heuristics with ML predictions to output Priority & Workflow routing actions.
+    """
+    text_lower = text.lower()
+    
+    # Priority Trigger Lexicon
+    high_urgency_triggers = [
+        'broken', 'down', 'security', 'leak', 'urgent', 'outage', 'crash',
+        'cannot access', 'charging me twice', 'hack', 'compromised', 'emergency', 'asap'
+    ]
+    
+    # Check for urgency triggers
+    is_critical = any(word in text_lower for word in high_urgency_triggers)
+    
+    if is_critical or "twice" in text_lower or "unauthorized" in text_lower:
+        priority = "High"
+        if predicted_category == "Technical Issue":
+            action = "Route to SysAdmin On-Call Team for critical production hotfix."
+        elif predicted_category == "Billing/Invoicing":
+            action = "Alert Finance Escaped Billing queue for credit audit."
+        elif predicted_category == "Account Access":
+            action = "Trigger Tier-2 MFA validation lock and manual recovery check."
+        else:
+            action = "Expedited Tier-1 routing."
+            
+    elif predicted_category == "Technical Issue":
+        priority = "Medium"
+        action = "Route to Standard Technical Support Queue (SLA: 12h)."
+        
+    elif predicted_category == "Billing/Invoicing":
+        priority = "Medium"
+        action = "Route to Accounting/Invoice Help Queue (SLA: 24h)."
+        
+    elif predicted_category == "Account Access":
+        priority = "Medium"
+        action = "Route to Trust & Safety Support Line (SLA: 4h)."
+        
+    else: # Feature Requests / general queries
+        priority = "Low"
+        action = "Register ticket in backlog repository for monthly product scoping."
+        
+    return priority, action
+
+
+
+    class SupportTicketClassificationSystem:
+    def __init__(self, classifier_model, vectorizer):
+        self.model = classifier_model
+        self.vectorizer = vectorizer
+        
+    def classify_new_ticket(self, raw_ticket_text):
+        """
+        Takes raw string and returns modular workflow response dictionary.
+        """
+        # 1. Clean the text
+        cleaned = preprocess_support_text(raw_ticket_text)
+        
+        # Guard for empty strings
+        if not cleaned.strip():
+            return {
+                "Category": "Technical Issue",
+                "Priority": "Low",
+                "Action_Required": "Request user details.",
+                "Confidence_Scores": {}
+            }
+            
+        # 2. Vectorize and run model inference
+        X_vec = self.vectorizer.transform([cleaned])
+        pred_cat = self.model.predict(X_vec)[0]
+        prob_scores = self.model.predict_proba(X_vec)[0]
+        
+        # 3. Format Confidence Scores
+        class_labels = self.model.classes_
+        confidence_mapping = {
+            class_labels[i]: round(float(prob_scores[i]), 4) 
+            for i in range(len(class_labels))
+        }
+        
+        # 4. Extract Priority and Action Workflow
+        priority, action = determine_ticket_priority(raw_ticket_text, pred_cat)
+        
+        return {
+            "Category": pred_cat,
+            "Priority": priority,
+            "Action_Required": action,
+            "Confidence_Scores": confidence_mapping,
+            "Cleaned_Text_Tokens": cleaned
+        }
+
+# Instantiate inference service
+production_pipeline = SupportTicketClassificationSystem(clf_model, tfidf_vectorizer)
+
+# Test cases for live verification
+verification_samples = [
+    "URGENT: The payment portal says Stripe error 500 when checking out. We are losing business, please help ASAP!",
+    "Can you reset our security auth? Our admin lost his authentication keys and we cannot access the workspace database.",
+    "Is it possible to add automatic CSV exporting to Slack daily? Our marketing directors are asking for this automation."
+]
+
+import json
+for idx, sample in enumerate(verification_samples):
+    result = production_pipeline.classify_new_ticket(sample)
+    print(f"\n=== Verification Sample {idx+1} ===")
+    print(f"Raw Input: \"{sample}\"")
+    print(json.dumps(result, indent=2))
